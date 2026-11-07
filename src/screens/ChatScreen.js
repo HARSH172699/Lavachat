@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import LuckyFeastGame from '../components/LuckyFeastGame';
+import Lucky777Game from '../components/Lucky777Game';
 import {
   View,
   Text,
@@ -68,6 +69,15 @@ import { colors } from '../styles/globalStyles';
 
 const { width, height } = Dimensions.get('window');
 
+const resolveImageUrl = (path) => {
+  if (!path || typeof path !== 'string' || path.trim() === '') return null;
+  const cleanPath = path.trim();
+  if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+    return cleanPath;
+  }
+  return `https://landing.hostingsky.in${cleanPath.startsWith('/') ? '' : '/'}${cleanPath}`;
+};
+
 // Mock Data for Seats
 const SEATS = Array(8).fill(null).map((_, i) => ({ id: i + 1, user: null }));
 
@@ -92,6 +102,7 @@ export default function ChatScreen({ navigation, route }) {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showGameModal, setShowGameModal] = useState(false);
   const [showLuckyFeast, setShowLuckyFeast] = useState(false);
+  const [showLucky777, setShowLucky777] = useState(false);
   const [activeSettingTab, setActiveSettingTab] = useState(null); // null | 'roomName' | 'roomNotice' | 'welcome' | 'publicScreen' | 'roomType'
 
   const [inputText, setInputText] = useState('');
@@ -115,6 +126,16 @@ export default function ChatScreen({ navigation, route }) {
   const participants = displayRoom?.participants || [];
   const hostId = displayRoom?.createdBy;
   const hostParticipant = participants.find(p => String(p.userId) === String(hostId));
+
+  const hostAvatarUrl = 
+    resolveImageUrl(hostParticipant?.userAvatar) ||
+    resolveImageUrl(hostParticipant?.profilePictureUrl) ||
+    (String(userId) === String(hostId) ? resolveImageUrl(profile?.avatarUrl || profile?.profilePictureUrl) : null);
+
+  const roomAvatarUrl = 
+    resolveImageUrl(displayRoom?.imagePath) ||
+    hostAvatarUrl ||
+    (String(userId) === String(hostId) ? resolveImageUrl(profile?.avatarUrl || profile?.profilePictureUrl) : null);
   
   // Track Agora's assigned UID (int) to map it back to our DB User ID (string)
   const agoraUidRef = React.useRef(0); 
@@ -759,8 +780,8 @@ export default function ChatScreen({ navigation, route }) {
             <View style={styles.roomInfoContainer}>
               <Image
                 source={
-                  displayRoom?.imagePath
-                    ? { uri: displayRoom.imagePath }
+                  roomAvatarUrl
+                    ? { uri: roomAvatarUrl }
                     : require('../assets/av1.jpg')
                 }
                 style={styles.roomAvatar}
@@ -814,8 +835,8 @@ export default function ChatScreen({ navigation, route }) {
             ]}>
               <Image
                 source={
-                  hostParticipant?.userAvatar
-                    ? { uri: hostParticipant.userAvatar }
+                  hostAvatarUrl
+                    ? { uri: hostAvatarUrl }
                     : require('../assets/av1.jpg')
                 }
                 style={styles.hostAvatar}
@@ -864,7 +885,11 @@ export default function ChatScreen({ navigation, route }) {
 
                     {participant && (
                       <Image
-                        source={participant.userAvatar ? { uri: participant.userAvatar } : require('../assets/av1.jpg')}
+                        source={
+                          (resolveImageUrl(participant.userAvatar) || resolveImageUrl(participant.profilePictureUrl))
+                            ? { uri: resolveImageUrl(participant.userAvatar) || resolveImageUrl(participant.profilePictureUrl) }
+                            : require('../assets/av1.jpg')
+                        }
                         style={[styles.seatAvatar, { position: 'absolute' }]}
                       />
                     )}
@@ -1004,12 +1029,16 @@ export default function ChatScreen({ navigation, route }) {
                     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20 }}>
                         <Text style={styles.gameSectionTitle}>Lucky</Text>
                         <View style={styles.gameGridContainer}>
-                            <TouchableOpacity style={styles.gameIconBox}><Text style={styles.gameEmoji}>🎰</Text></TouchableOpacity>
+                            <TouchableOpacity style={styles.gameIconBox} onPress={() => { setShowGameModal(false); setShowLucky777(true); }}>
+                              <Text style={styles.gameEmoji}>🎰</Text>
+                            </TouchableOpacity>
                             <TouchableOpacity style={styles.gameIconBox}><Text style={styles.gameEmoji}>🍬</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.gameIconBox}><Text style={styles.gameEmoji}>🍋</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.gameIconBox}><Text style={styles.gameEmoji}>🏎️</Text></TouchableOpacity>
                             
-                            <TouchableOpacity style={styles.gameIconBox}><Text style={styles.gameEmoji}>7️⃣</Text></TouchableOpacity>
+                            <TouchableOpacity style={styles.gameIconBox} onPress={() => { setShowGameModal(false); setShowLucky777(true); }}>
+                              <Text style={styles.gameEmoji}>7️⃣</Text>
+                            </TouchableOpacity>
                             <TouchableOpacity style={styles.gameIconBox}><Text style={styles.gameEmoji}>🐺</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.gameIconBox} onPress={() => { setShowGameModal(false); setShowLuckyFeast(true); }}>
                               <Text style={styles.gameEmoji}>🦊</Text>
@@ -1080,7 +1109,7 @@ export default function ChatScreen({ navigation, route }) {
                         {/* Room Image */}
                         <View style={styles.roomImageSection}>
                             <Image 
-                              source={displayRoom?.imagePath ? { uri: displayRoom.imagePath } : require('../assets/av1.jpg')} 
+                              source={roomAvatarUrl ? { uri: roomAvatarUrl } : require('../assets/av1.jpg')} 
                               style={styles.settingRoomImage}
                             />
                             <TouchableOpacity style={styles.cameraIconBadge}>
@@ -1497,6 +1526,14 @@ export default function ChatScreen({ navigation, route }) {
               setShowGameModal(true);
             }} 
           />
+
+          <Lucky777Game 
+            visible={showLucky777} 
+            onClose={() => {
+              setShowLucky777(false);
+              setShowGameModal(true);
+            }} 
+          />
         </KeyboardAvoidingView>
       </SafeAreaView>
     </ImageBackground>
@@ -1533,6 +1570,7 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     marginRight: 4,
+    resizeMode: 'cover',
   },
   roomTitle: {
     color: '#fff',
@@ -1583,6 +1621,7 @@ const styles = StyleSheet.create({
     width: 74,
     height: 74,
     borderRadius: 37,
+    resizeMode: 'cover',
   },
   hostBadge: {
     position: 'absolute',

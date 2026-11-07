@@ -14,6 +14,7 @@ import {
   Modal,
   Easing,
   ImageBackground,
+  Platform,
 } from 'react-native';
 import LinearGradient from "react-native-linear-gradient";
 import { Chip } from 'react-native-paper';
@@ -25,6 +26,7 @@ import { fetchRoomList, joinRoom, addToRecentRooms, closeMinimizedRoom } from '.
 import signalRService from '../services/signalRService';
 import { setProfile } from '../store/slices/authSlice';
 import apiService from '../services/apiService';
+import { SvgaPlayer } from '@jayming/svga-player-rn';
 const { width } = Dimensions.get('window');
 
 const banners = [
@@ -33,14 +35,14 @@ const banners = [
 ];
 
 const featureCards = [
-
   {
     id: 'Realtonship',
     title: 'Relationship',
-    colorFrom: '#2F80ED', // Blue
-    colorTo: '#56CCF2',
+    colorFrom: '#BA32F8',
+    colorTo: '#7928CA',
+    iconEmoji: '⭐',
+    decorativeSubIcon: '✨',
     avatars: [
-      require('../assets/av1.jpg'),
       require('../assets/av1.jpg'),
       require('../assets/av1.jpg'),
     ],
@@ -49,12 +51,13 @@ const featureCards = [
   {
     id: 'family',
     title: 'Family',
-    colorFrom: '#FF416C', // Red/Pink
-    colorTo: '#FF4B2B',
+    colorFrom: '#FFA53B',
+    colorTo: '#FF5722',
+    iconEmoji: '🏆',
     avatars: [
-      require('../assets/av1.jpg'),
-      require('../assets/av1.jpg'),
-      require('../assets/av1.jpg'),
+      require('../assets/2.jpeg'),
+      require('../assets/1.jpeg'),
+      require('../assets/3.jpeg'),
     ],
     animate: true,
   },
@@ -68,6 +71,16 @@ const baseCategories = [
   { id: 'family', title: '5', colorFrom: '#FF416C', colorTo: '#FF4B2B', image: require('../assets/av1.jpg') },
   { id: 'trending', title: '6', colorFrom: '#f12711', colorTo: '#f5af19', image: require('../assets/av1.jpg') },
 ];
+
+const roomFrameAsset = require('../assets/Test Room Frame.svga');
+
+const getRoomFrameSource = () => {
+  if (Platform.OS === 'android') {
+    return 'test_room_frame.svga';
+  }
+  const resolved = Image.resolveAssetSource(roomFrameAsset);
+  return resolved?.uri || '';
+};
 
 const categories = Array.from({ length: 66 }).map((_, index) => {
   const base = baseCategories[index % baseCategories.length];
@@ -221,26 +234,26 @@ function BannerCarousel() {
   );
 }
 
-function FeatureCards() {
+function FeatureCards({ navigation, setActiveTab }) {
   return (
     <View
       style={{
         flexDirection: 'row',
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
+        paddingHorizontal: 12,
         marginBottom: 10,
+        gap: 10,
       }}
     >
       {featureCards.map((card) => (
-        <View key={card.id} style={{ width: '40%' }}>
-          <FeatureCard card={card} />
+        <View key={card.id} style={{ flex: 1 }}>
+          <FeatureCard card={card} navigation={navigation} setActiveTab={setActiveTab} />
         </View>
       ))}
     </View>
   );
 }
 
-function FeatureCard({ card }) {
+function FeatureCard({ card, navigation, setActiveTab }) {
   const blinkAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -249,50 +262,175 @@ function FeatureCard({ card }) {
     Animated.loop(
       Animated.sequence([
         Animated.timing(blinkAnim, {
-          toValue: 0.2,
-          duration: 800,
+          toValue: 0.4,
+          duration: 900,
           useNativeDriver: true,
         }),
         Animated.timing(blinkAnim, {
           toValue: 1,
-          duration: 800,
+          duration: 900,
           useNativeDriver: true,
         })
       ])
     ).start();
   }, [card.animate, blinkAnim]);
 
+  const handlePress = () => {
+    if (setActiveTab) {
+      if (card.id === 'Realtonship') {
+        setActiveTab('Relationship');
+      } else {
+        setActiveTab(card.title);
+      }
+    }
+  };
+
   return (
-    <View style={{ width: '100%', alignItems: 'center' }}>
-      <Text style={{ fontSize: 13, fontWeight: 'bold', color: colors.text, textAlign: 'center', marginBottom: 4 }}>{card.title}</Text>
+    <TouchableOpacity
+      activeOpacity={0.88}
+      onPress={handlePress}
+      style={{ width: '100%' }}
+    >
       <LinearGradient
         colors={[card.colorFrom, card.colorTo]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[globalStyles.featureCard, { width: '100%', height: verticalScale(28), borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 0 }]}
+        style={{
+          width: '100%',
+          height: verticalScale(72),
+          borderRadius: 14,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          justifyContent: 'space-between',
+          overflow: 'hidden',
+          elevation: 3,
+          shadowColor: card.colorFrom,
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.3,
+          shadowRadius: 4,
+        }}
       >
-        {/* Avatars - blinking section */}
-        {card.avatars.length > 0 && (
-          <Animated.View style={[styles.avatarRow, { opacity: blinkAnim }]}>
-            {card.avatars.map((a, i) => (
-              <Image
-                key={i}
-                source={a}
-                style={[
-                  globalStyles.avatarMini,
-                  { width: 22, height: 22, borderRadius: 11, marginLeft: i === 0 ? 0 : -8, borderWidth: 1.5, borderColor: "#fff" },
-                ]}
-              />
-            ))}
-          </Animated.View>
-        )}
-        {card.icon && (
-          <Image
-            source={card.icon}
-          />
-        )}
+        {/* Title inside at top-left */}
+        <Text
+          style={{
+            fontSize: 16,
+            fontWeight: 'bold',
+            color: '#FFFFFF',
+            letterSpacing: 0.3,
+          }}
+          numberOfLines={1}
+        >
+          {card.title}
+        </Text>
+
+        {/* Bottom content row: Left decoration + Right avatars */}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+          }}
+        >
+          {/* Left Decorative Element */}
+          {card.id === 'Realtonship' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text
+                style={{
+                  fontSize: 22,
+                  textShadowColor: 'rgba(255,255,255,0.4)',
+                  textShadowRadius: 6,
+                }}
+              >
+                ⭐
+              </Text>
+              <Text style={{ fontSize: 13, marginLeft: -4, marginTop: -8 }}>✨</Text>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text
+                style={{
+                  fontSize: 28,
+                  textShadowColor: 'rgba(255,255,255,0.3)',
+                  textShadowRadius: 6,
+                }}
+              >
+                🏆
+              </Text>
+            </View>
+          )}
+
+          {/* Right Avatars with blinking animation */}
+          {card.avatars && card.avatars.length > 0 && (
+            <Animated.View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-end',
+                opacity: blinkAnim,
+              }}
+            >
+              {card.avatars.map((a, i) => {
+                const isFamily = card.id === 'family';
+                const isMiddle = isFamily && i === 1;
+
+                // For Family: Middle one is larger (38px vs 28px) - "middle valu motu"
+                // And small clean gap between them (4px) - "thodu khulla"
+                // No gap, overlapping together - "image bhegi thashe"
+                // Clean gap between avatars in both Relationship & Family
+                const avatarSize = isFamily ? (i === 1 ? 38 : 28) : 34;
+                const avatarRadius = isFamily ? (i === 1 ? 7 : 5) : avatarSize / 2;
+                const borderColor = isFamily ? (i === 1 ? '#FFD700' : '#FFFFFF') : '#FFFFFF';
+                const borderWidth = isFamily && i === 1 ? 2 : 1.5;
+
+                return (
+                  <View
+                    key={i}
+                    style={{
+                      alignItems: 'center',
+                      marginLeft: i === 0 ? 0 : isFamily ? 4 : -5,
+                      marginLeft: i === 0 ? 0 : isFamily ? 4 : 5,
+                      zIndex: isMiddle ? 5 : 1,
+                    }}
+                  >
+                    
+                    <Image
+                      source={a}
+                      resizeMode="cover"
+                      style={{
+                        width: avatarSize,
+                        height: avatarSize,
+                        borderRadius: avatarRadius,
+                        borderWidth: borderWidth,
+                        borderColor: borderColor,
+                        overflow: 'hidden',
+                      }}
+                    />
+                    {card.id === 'Realtonship' && i === card.avatars.length - 1 && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: -3,
+                          bottom: -1,
+                          // backgroundColor: '#FFD700',
+                          // borderRadius: 7,
+                          width: 14,
+                          height: 14,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                         // borderWidth: 1,
+                         // borderColor: '#FFFFFF',
+                        }}
+                      >
+                        <Text style={{ fontSize: 8 }}></Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </Animated.View>
+          )}
+        </View>
       </LinearGradient>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -397,40 +535,66 @@ function FilterPills() {
 
 
 function GridCards({ data, loading, ListHeaderComponent, onJoinRoom }) {
-  const renderItem = ({ item }) => (
-    <TouchableOpacity
-      style={[globalStyles.gridCard, { borderColor: colors.border, flexDirection: 'row', padding: 8, height: 90, alignItems: 'center' }]}
-      onPress={() => onJoinRoom(item)}
-      activeOpacity={0.8}
-    >
-      {/* Left Side: Image */}
-      <View style={{ width: '45%', height: '100%', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 8, overflow: 'hidden' }}>
-        <Image
-          source={item.imagePath ? { uri: item.imagePath } : require('../assets/grid1.jpg')}
-          style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
-        />
-      </View>
+  const roomFrameSource = getRoomFrameSource();
 
-      {/* Right Side: Data */}
-      <View style={{ width: '55%', paddingLeft: 8, justifyContent: 'center' }}>
-        <Text style={{ color: colors.text, fontSize: 13, fontWeight: 'bold' }} numberOfLines={1}>
-          {item.title || "Room Title"}
-        </Text>
-        <Text style={{ color: colors.textDim, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
-          {item.creatorName || "User"}
-        </Text>
+  const renderItem = ({ item, index }) => {
+    const isFirstCard = index === 0;
 
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: 6 }}>
-          <Text style={{ color: colors.text, fontSize: 13, fontWeight: 'bold' }}>
-            {item.participantCount || 0}
-          </Text>
-          <Text style={{ color: colors.primary, fontSize: 10, marginLeft: 4, fontWeight: 'bold' }}>
-            Live
-          </Text>
+    return (
+      <TouchableOpacity
+        style={[
+          globalStyles.gridCard,
+          {
+            backgroundColor: isFirstCard ? '#000000' : colors.card,
+            borderColor: isFirstCard ? 'transparent' : colors.border,
+            flexDirection: 'row',
+            padding: 8,
+            height: 90,
+            alignItems: 'center',
+            position: 'relative',
+            overflow: 'hidden',
+          }
+        ]}
+        onPress={() => onJoinRoom(item)}
+        activeOpacity={0.8}
+      >
+        {/* Left Side: Image */}
+        <View style={{ width: '45%', height: '100%', backgroundColor: '#000000', borderRadius: 8, overflow: 'hidden' }}>
+          <Image
+            source={item.imagePath ? { uri: item.imagePath } : require('../assets/grid1.jpg')}
+            style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
+          />
         </View>
-      </View>
-    </TouchableOpacity>
-  );
+
+        {/* Right Side: Data */}
+        <View style={{ width: '55%', height: '100%', paddingLeft: 8, paddingVertical: 6, justifyContent: 'space-between' }}>
+          <Text style={{ color: colors.text, fontSize: 13, fontWeight: 'bold', marginTop: 0 }} numberOfLines={1}>
+            {item.title || "Room Title"}
+          </Text>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start' }}>
+            <Text style={{ color: colors.primary, fontSize: 12, fontWeight: 'bold' }}>
+              {item.participantCount || 0}
+            </Text>
+          </View>
+        </View>
+
+        {/* SVGA Room Frame Overlay - Only on 1st Card */}
+        {isFirstCard && (
+          <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
+            <SvgaPlayer
+              source={roomFrameSource}
+              style={{ width: '100%', height: '100%' }}
+              loops={0}
+              autoPlay={true}
+              align="center"
+              clearsAfterStop={false}
+            />
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
 
   if (loading) {
     return (
@@ -787,7 +951,7 @@ export default function HomeScreen({ navigation }) {
                 <View style={{ height: verticalScale(8) }} />
                 {activeTab === 'Popular' && (
                   <>
-                    <FeatureCards />
+                    <FeatureCards navigation={navigation} setActiveTab={setActiveTab} />
                     <CategorySlider />
                   </>
                 )}
