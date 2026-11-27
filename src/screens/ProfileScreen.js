@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { View, Text, Image, TouchableOpacity, ScrollView, ActivityIndicator, ImageBackground, Alert } from "react-native";
 import { launchImageLibrary } from 'react-native-image-picker';
 import LinearGradient from "react-native-linear-gradient";
@@ -6,7 +6,7 @@ import { globalStyles, colors } from "../styles/globalStyles";
 import { useSelector, useDispatch } from "react-redux";
 import { setProfile } from "../store/slices/authSlice";
 import apiService from "../services/apiService";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useFocusEffect } from "@react-navigation/native";
 
 import {
   Medal,
@@ -37,29 +37,39 @@ export default function ProfileScreen() {
   const userId = useSelector((state) => state.auth.userId);
   const profile = useSelector((state) => state.auth.profile);
   const [loading, setLoading] = useState(false);
+  const [friendsCount, setFriendsCount] = useState(0);
 
-  // Fetch profile data
-  useEffect(() => {
-    const fetchProfile = async () => {
-      if (!userId) {
-        console.log("No userId found in Redux");
-        return;
+  // Fetch profile & friends count
+  const fetchProfileAndFriends = useCallback(async () => {
+    if (!userId) {
+      console.log("No userId found in Redux");
+      return;
+    }
+    try {
+      setLoading(true);
+      const [response, friendsRes] = await Promise.all([
+        apiService.get(`api/User/${userId}/profile`).catch(() => null),
+        apiService.get(`api/User/${userId}/friends?page=1&pageSize=10`).catch(() => null),
+      ]);
+      if (response?.success && response?.data) {
+        dispatch(setProfile(response.data));
       }
-      try {
-        setLoading(true);
-        console.log("Fetching profile for userId:", userId);
-        const response = await apiService.get(`api/User/${userId}/profile`);
-        if (response.success && response.data) {
-          dispatch(setProfile(response.data));
-        }
-      } catch (error) {
-        console.error("Error fetching profile:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProfile();
+      const totalFriends =
+        friendsRes?.data?.pagination?.totalCount ??
+        (Array.isArray(friendsRes?.data?.data) ? friendsRes.data.data.length : 0);
+      setFriendsCount(totalFriends);
+    } catch (error) {
+      console.error("Error fetching profile:", error);
+    } finally {
+      setLoading(false);
+    }
   }, [userId, dispatch]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchProfileAndFriends();
+    }, [fetchProfileAndFriends])
+  );
 
   const handleBackgroundOptions = () => {
     Alert.alert(
@@ -188,7 +198,17 @@ export default function ProfileScreen() {
 
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 20 }}>
                 <View style={{ flexDirection: 'row', gap: 12 }}>
-                  <View style={{ alignItems: 'center' }}><Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{profile?.friends || 0}</Text><Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 9, marginTop: 3, fontWeight: '600' }}>Friends</Text></View>
+                  <TouchableOpacity
+                    style={{ alignItems: 'center' }}
+                    onPress={() => navigation.navigate('Message', { initialTab: 'Friends' })}
+                  >
+                    <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>
+                      {friendsCount || profile?.friends || 0}
+                    </Text>
+                    <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 9, marginTop: 3, fontWeight: '600' }}>
+                      Friends
+                    </Text>
+                  </TouchableOpacity>
                   <View style={{ alignItems: 'center' }}><Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{profile?.following || 0}</Text><Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 9, marginTop: 3, fontWeight: '600' }}>Following</Text></View>
                   <View style={{ alignItems: 'center' }}><Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{profile?.followers || 0}</Text><Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 9, marginTop: 3, fontWeight: '600' }}>Followers</Text></View>
                   <View style={{ alignItems: 'center' }}>

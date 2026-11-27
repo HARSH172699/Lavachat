@@ -10,7 +10,7 @@ const RANKINGS = [
     {
         rank: 1,
         name: 'VIP ✦',
-        badge: 'TOP 1 VIP',
+        // badge: 'TOP 1 VIP',
         score: '14821',
         bannerColor: ['#FBBF24', '#78350F'],
         frameColor: '#F59E0B',

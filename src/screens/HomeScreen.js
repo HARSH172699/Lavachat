@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import {
   Easing,
   ImageBackground,
   Platform,
+  RefreshControl,
 } from 'react-native';
 import LinearGradient from "react-native-linear-gradient";
 import { Chip } from 'react-native-paper';
@@ -534,8 +535,18 @@ function FilterPills() {
 
 
 
-function GridCards({ data, loading, ListHeaderComponent, onJoinRoom }) {
+function GridCards({
+  data,
+  loading,
+  loadingMore,
+  ListHeaderComponent,
+  onJoinRoom,
+  refreshing,
+  onRefresh,
+  onEndReached,
+}) {
   const roomFrameSource = getRoomFrameSource();
+  const onEndReachedCalledDuringMomentum = useRef(true);
 
   const renderItem = ({ item, index }) => {
     const isFirstCard = index === 0;
@@ -568,13 +579,21 @@ function GridCards({ data, loading, ListHeaderComponent, onJoinRoom }) {
 
         {/* Right Side: Data */}
         <View style={{ width: '55%', height: '100%', paddingLeft: 8, paddingVertical: 6, justifyContent: 'space-between' }}>
-          <Text style={{ color: colors.text, fontSize: 13, fontWeight: 'bold', marginTop: 0 }} numberOfLines={1}>
-            {item.title || "Room Title"}
-          </Text>
+          <View>
+            <Text style={{ color: colors.text, fontSize: 13, fontWeight: 'bold', marginTop: 0 }} numberOfLines={1}>
+              {item.title || "Room Title"}
+            </Text>
+            {item.creatorName ? (
+              <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                {item.creatorName}
+              </Text>
+            ) : null}
+          </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start' }}>
+            <AudioLines size={12} color={colors.primary} style={{ marginRight: 4 }} />
             <Text style={{ color: colors.primary, fontSize: 12, fontWeight: 'bold' }}>
-              {item.participantCount || 0}
+              {item.totalGathering ?? item.participantCount ?? item.seatedCount ?? 0}
             </Text>
           </View>
         </View>
@@ -596,7 +615,7 @@ function GridCards({ data, loading, ListHeaderComponent, onJoinRoom }) {
     );
   };
 
-  if (loading) {
+  if (loading && (!data || data.length === 0)) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 50 }}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -610,7 +629,37 @@ function GridCards({ data, loading, ListHeaderComponent, onJoinRoom }) {
       ListHeaderComponent={ListHeaderComponent}
       numColumns={2}
       renderItem={renderItem}
-      keyExtractor={(item, index) => item.id.toString() + index}
+      keyExtractor={(item, index) => item.id?.toString() || index.toString()}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={!!refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        ) : undefined
+      }
+      onMomentumScrollBegin={() => {
+        onEndReachedCalledDuringMomentum.current = false;
+      }}
+      onEndReached={() => {
+        if (!onEndReachedCalledDuringMomentum.current) {
+          if (onEndReached) {
+            onEndReached();
+          }
+          onEndReachedCalledDuringMomentum.current = true;
+        }
+      }}
+      onEndReachedThreshold={0.5}
+      ListFooterComponent={() => {
+        if (!loadingMore) return null;
+        return (
+          <View style={{ paddingVertical: 16, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="small" color={colors.primary} />
+          </View>
+        );
+      }}
       columnWrapperStyle={{
         justifyContent: 'space-between',
         paddingHorizontal: 16,
@@ -618,9 +667,11 @@ function GridCards({ data, loading, ListHeaderComponent, onJoinRoom }) {
       contentContainerStyle={{ paddingBottom: 120, paddingTop: 0 }}
       ItemSeparatorComponent={() => <View style={{ height: verticalScale(12) }} />}
       ListEmptyComponent={() => (
-        <View style={{ alignItems: 'center', paddingTop: 40 }}>
-          <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 16 }}>No rooms found</Text>
-        </View>
+        !loading ? (
+          <View style={{ alignItems: 'center', paddingTop: 40 }}>
+            <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 16 }}>No rooms found</Text>
+          </View>
+        ) : null
       )}
     />
   );
@@ -709,11 +760,12 @@ const AudioWave = () => {
 export default function HomeScreen({ navigation }) {
   const dispatch = useDispatch();
   const { userId, profile } = useSelector((state) => state.auth);
-  const { rooms, loading, recentRooms } = useSelector((state) => state.room);
+  const { rooms, loading, loadingMore, pagination, recentRooms } = useSelector((state) => state.room);
   const [isJoiningRoom, setIsJoiningRoom] = useState(false);
   const [activeTab, setActiveTab] = useState('Popular');
   const [isCountryModalVisible, setCountryModalVisible] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState('Global');
+  const [friendUserIds, setFriendUserIds] = useState(new Set());
   const TABS = ['Recent', 'Popular', 'Official', 'Friends', 'Relationship', 'Followers', 'Gaming'];
 
   const COUNTRIES = [
@@ -767,7 +819,8 @@ export default function HomeScreen({ navigation }) {
 
         setIsJoiningRoom(false);
         navigation.navigate('ChatScreen', {
-          roomData: room
+          roomData: room,
+          joinData: resultAction.payload?.data || null
         });
       } else {
         Alert.alert("Error", "Failed to join room");
@@ -819,6 +872,30 @@ export default function HomeScreen({ navigation }) {
     }
   };
 
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = React.useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await dispatch(fetchRoomList({ page: 1, pageSize: 20, isRanked: true }));
+    } finally {
+      setRefreshing(false);
+    }
+  }, [dispatch]);
+
+  const handleLoadMore = useCallback(() => {
+    if (activeTab === 'Recent' || activeTab === 'Following') return;
+    if (loading || loadingMore) return;
+
+    const currentPage = pagination?.currentPage || 1;
+    const totalPages = pagination?.totalPages || 1;
+
+    if (currentPage < totalPages) {
+      console.log(`📡 Infinite Scroll: Loading page ${currentPage + 1} of ${totalPages}`);
+      dispatch(fetchRoomList({ page: currentPage + 1, pageSize: 20, isRanked: true }));
+    }
+  }, [activeTab, loading, loadingMore, pagination, dispatch]);
+
   const handleSearchPress = () => {
     navigation.navigate('SearchScreen');
   };
@@ -827,13 +904,20 @@ export default function HomeScreen({ navigation }) {
     // Fetch room list on component mount
     dispatch(fetchRoomList());
 
-    // Fetch profile on component mount
+    // Fetch profile and friends on component mount
     if (userId) {
       const fetchProfile = async () => {
         try {
-          const response = await apiService.get(`api/User/${userId}/profile`);
-          if (response.success && response.data) {
+          const [response, friendsRes] = await Promise.all([
+            apiService.get(`api/User/${userId}/profile`).catch(() => null),
+            apiService.get(`api/User/${userId}/friends?page=1&pageSize=50`).catch(() => null),
+          ]);
+          if (response?.success && response?.data) {
             dispatch(setProfile(response.data));
+          }
+          const list = friendsRes?.data?.data || (Array.isArray(friendsRes?.data) ? friendsRes.data : []);
+          if (Array.isArray(list)) {
+            setFriendUserIds(new Set(list.map(f => String(f.id))));
           }
         } catch (error) {
           console.error("Error fetching profile on HomeScreen:", error);
@@ -857,21 +941,37 @@ export default function HomeScreen({ navigation }) {
     if (activeTab === 'Following') {
       return []; // Placeholder for following rooms
     }
+    if (activeTab === 'Friends') {
+      if (!Array.isArray(rooms)) return [];
+      return rooms.filter(r =>
+        friendUserIds.has(String(r.createdBy)) ||
+        (Array.isArray(r.participants) && r.participants.some(p => friendUserIds.has(String(p.userId))))
+      );
+    }
 
-    // Default: Popular
-    // 1. Start with LIFO (newest first)
-    let sorted = rooms ? [...rooms].reverse() : [];
+    // Default: Popular / All other tabs
+    // Show rooms rank-wise (Rank 1, 2, 3... first, then most people, then newest)
+    if (!Array.isArray(rooms)) return [];
 
-    // 2. Sort so that rooms with participants (>0) come first, and empty rooms (0) come last
-    return sorted.sort((a, b) => {
-      const countA = a.participantCount || 0;
-      const countB = b.participantCount || 0;
+    return [...rooms].sort((a, b) => {
+      const isRankedA = (a.isRanked || (a.rank !== null && a.rank !== undefined)) && a.rank > 0;
+      const isRankedB = (b.isRanked || (b.rank !== null && b.rank !== undefined)) && b.rank > 0;
 
-      if (countA > 0 && countB === 0) return -1;
-      if (countA === 0 && countB > 0) return 1;
+      if (isRankedA && isRankedB) {
+        return a.rank - b.rank; // 1, 2, 3...
+      }
+      if (isRankedA && !isRankedB) return -1;
+      if (!isRankedA && isRankedB) return 1;
 
-      // If both have people or both are empty, keep the LIFO order
-      return 0;
+      // For unranked rooms: most people first (totalGathering or participantCount)
+      const countA = a.totalGathering ?? a.participantCount ?? a.seatedCount ?? 0;
+      const countB = b.totalGathering ?? b.participantCount ?? b.seatedCount ?? 0;
+      if (countB !== countA) {
+        return countB - countA;
+      }
+
+      // Then newest
+      return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
     });
   };
 
@@ -924,8 +1024,12 @@ export default function HomeScreen({ navigation }) {
       <GridCards
         data={getDisplayData()}
         loading={loading && activeTab !== 'Recent'}
+        loadingMore={loadingMore}
         navigation={navigation}
         onJoinRoom={handleCardPress}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        onEndReached={handleLoadMore}
         ListHeaderComponent={
           <>
             {activeTab !== 'Recent' && <BannerCarousel />}

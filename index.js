@@ -10,8 +10,8 @@ Object.assign(global, {
     TextDecoder: TextEncodingPolyfill.TextDecoder,
 });
 
-// 2. Ignore Specific Warnings (Optional)
-LogBox.ignoreLogs(['Warning: ...']);
+// 2. Ignore Logs on screen
+LogBox.ignoreAllLogs();
 
 
 AppRegistry.registerComponent(appName, () => App);

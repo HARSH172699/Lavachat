@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Modal } from 'react-native';
+import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Modal, Alert } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import { ChevronLeft, Pencil, MapPin, Plus, ChevronRight, Car, Frame, Medal, Gift, User2, Heart, Armchair, Lock } from 'lucide-react-native';
+import { ChevronLeft, Pencil, MapPin, Plus, ChevronRight, Car, Frame, Medal, Gift, User2, Heart, Armchair, Lock, UserPlus } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 import { colors } from '../styles/globalStyles';
@@ -14,29 +14,55 @@ export default function UserProfileDetailScreen({ route }) {
     const { profile: currentUserProfile, userId: currentUserId } = useSelector(state => state.auth);
     const searchedProfile = route.params?.searchedProfile;
     const userId = route.params?.userId || searchedProfile?.id; // Support both ways of passing ID
+    const targetUid = userId || currentUserId;
+    const isOwnProfile = !userId || String(userId) === String(currentUserId);
     const [activeTab, setActiveTab] = useState('Profile'); // Profile | Intimacy
     const [isEditModalVisible, setEditModalVisible] = useState(false);
     const [fetchedProfile, setFetchedProfile] = useState(null);
+    const [userFriends, setUserFriends] = useState([]);
+    const [requestSent, setRequestSent] = useState(false);
 
     useEffect(() => {
         const fetchUserProfile = async () => {
-            if (userId) {
+            if (targetUid) {
                 try {
                     let url = `api/User/${currentUserId}/profile`;
                     if (userId) {
                         url += `?visitorUserId=${userId}`;
                     }
-                    const response = await apiService.get(url);
-                    if (response.success && response.data) {
+                    const [response, friendsRes] = await Promise.all([
+                        apiService.get(url).catch(() => null),
+                        apiService.get(`api/User/${targetUid}/friends?page=1&pageSize=10`).catch(() => null),
+                    ]);
+                    if (response?.success && response?.data) {
                         setFetchedProfile(response.data);
                     }
+                    const fList = friendsRes?.data?.data || (Array.isArray(friendsRes?.data) ? friendsRes.data : []);
+                    setUserFriends(Array.isArray(fList) ? fList : []);
                 } catch (error) {
                     console.error("Error fetching user profile:", error);
                 }
             }
         };
         fetchUserProfile();
-    }, [userId, currentUserId]);
+    }, [userId, currentUserId, targetUid]);
+
+    const handleSendFriendRequest = async () => {
+        if (!currentUserId || !targetUid || isOwnProfile) return;
+        try {
+            const res = await apiService.post(`api/User/${currentUserId}/friend-request`, {
+                receiverId: Number(targetUid),
+            });
+            if (res?.success) {
+                setRequestSent(true);
+                Alert.alert('Friend Request', res?.message || 'Friend request sent successfully!');
+            } else {
+                Alert.alert('Friend Request', res?.message || 'Could not send request.');
+            }
+        } catch (err) {
+            Alert.alert('Friend Request', err?.response?.data?.message || 'Could not send friend request.');
+        }
+    };
 
     // Prioritize fetched profile, then searchedProfile, then currentUserProfile
     const profile = fetchedProfile || searchedProfile || currentUserProfile;
@@ -69,9 +95,29 @@ export default function UserProfileDetailScreen({ route }) {
                 <TouchableOpacity onPress={() => navigation.goBack()}>
                     <ChevronLeft color="#fff" size={30} />
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => setEditModalVisible(true)}>
-                    <Pencil color="#fff" size={24} />
-                </TouchableOpacity>
+                {isOwnProfile ? (
+                    <TouchableOpacity onPress={() => setEditModalVisible(true)}>
+                        <Pencil color="#fff" size={24} />
+                    </TouchableOpacity>
+                ) : (
+                    <TouchableOpacity
+                        onPress={handleSendFriendRequest}
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            backgroundColor: requestSent ? 'rgba(255,255,255,0.2)' : colors.primary,
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 16,
+                            gap: 5,
+                        }}
+                    >
+                        <UserPlus color={requestSent ? '#fff' : '#000'} size={15} />
+                        <Text style={{ color: requestSent ? '#fff' : '#000', fontSize: 12, fontWeight: '700' }}>
+                            {requestSent ? 'Requested' : 'Add Friend'}
+                        </Text>
+                    </TouchableOpacity>
+                )}
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 50 }}>
@@ -264,16 +310,44 @@ export default function UserProfileDetailScreen({ route }) {
 
                                 {/* FRIEND */}
                                 <View style={styles.sectionHeader}>
-                                    <Text style={styles.sectionTitle}>Friend</Text>
+                                    <Text style={styles.sectionTitle}>Friend ({userFriends.length})</Text>
                                 </View>
                                 <View style={styles.friendGrid}>
-                                    {/* 3 Empty Slots */}
-                                    {[1, 2, 3].map((item) => (
-                                        <View key={item} style={styles.friendSlot}>
-                                            <Armchair size={24} color={colors.secondary} />
-                                            <Text style={{ color: colors.textDim, fontSize: 10, marginTop: 4 }}>Add</Text>
-                                        </View>
-                                    ))}
+                                    {/* 3 Friend Slots populated from API */}
+                                    {[0, 1, 2].map((idx) => {
+                                        const fr = userFriends[idx];
+                                        if (fr) {
+                                            const frAvatar = fr.avatarUrl
+                                                ? (fr.avatarUrl.startsWith('http') ? { uri: fr.avatarUrl } : { uri: `https://landing.hostingsky.in${fr.avatarUrl.startsWith('/') ? '' : '/'}${fr.avatarUrl}` })
+                                                : require('../assets/av1.jpg');
+                                            return (
+                                                <TouchableOpacity
+                                                    key={fr.id || idx}
+                                                    style={styles.friendSlot}
+                                                    onPress={() => navigation.push('UserProfileDetailScreen', { userId: fr.id })}
+                                                >
+                                                    <Image source={frAvatar} style={{ width: 38, height: 38, borderRadius: 19 }} />
+                                                    <Text style={{ color: '#fff', fontSize: 10, marginTop: 4 }} numberOfLines={1}>
+                                                        {fr.displayName || 'Friend'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        }
+                                        return (
+                                            <TouchableOpacity
+                                                key={`empty-${idx}`}
+                                                style={styles.friendSlot}
+                                                onPress={() => {
+                                                    if (!isOwnProfile) {
+                                                        handleSendFriendRequest();
+                                                    }
+                                                }}
+                                            >
+                                                <Armchair size={24} color={colors.secondary} />
+                                                <Text style={{ color: colors.textDim, fontSize: 10, marginTop: 4 }}>Add</Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
 
                                     {/* Locked Slot */}
                                     <View style={styles.friendSlot}>
