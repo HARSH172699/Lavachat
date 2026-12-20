@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, SafeAreaView, Dimensions, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, SafeAreaView, Dimensions, ActivityIndicator, Alert, Modal, RefreshControl, DeviceEventEmitter } from 'react-native';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 import LinearGradient from 'react-native-linear-gradient';
@@ -131,6 +131,8 @@ export default function MessageListScreen() {
   const currentUserId = userId || profile?.id;
 
   const [friends, setFriends] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [friendRequests, setFriendRequests] = useState([]);
   const [loadingFriends, setLoadingFriends] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -140,10 +142,52 @@ export default function MessageListScreen() {
     if (!currentUserId) return;
     setLoadingFriends(true);
     try {
-      const [friendsRes, reqsRes] = await Promise.all([
+      const [friendsRes, reqsRes, convsRes, unreadRes] = await Promise.all([
         apiService.get(`api/User/${currentUserId}/friends?page=1&pageSize=20`).catch(() => null),
         apiService.get(`api/User/${currentUserId}/friend-requests?page=1&pageSize=20`).catch(() => null),
+        apiService.get(`api/PrivateMessage/${currentUserId}/conversations`, { page: 1, pageSize: 20 }).catch(() => null),
+        apiService.get(`api/PrivateMessage/${currentUserId}/unread-count`).catch(() => null),
       ]);
+
+      const rawConvs = convsRes?.data?.data || (Array.isArray(convsRes?.data) ? convsRes.data : []);
+      if (Array.isArray(rawConvs)) {
+        setConversations(
+          rawConvs.map((c) => {
+            const u = c.user || {};
+            const lm = c.lastMessage || {};
+            const mType = Number(lm.messageType);
+            const preview =
+              mType === 6
+                ? 'Room Invitation'
+                : mType === 2 && !lm.text
+                ? '[Image]'
+                : mType === 3 && !lm.text
+                ? '[Voice Message]'
+                : lm.text || '';
+            return {
+              id: String(c.userId || u.userId),
+              userId: String(c.userId || u.userId),
+              profileId: String(c.userId || u.userId),
+              name: u.userName || 'User',
+              avatar: resolveAvatar(u.userAvatar) || require('../assets/av1.jpg'),
+              gender: (c.gender || 'male').toLowerCase(),
+              country: c.countryFlag || '🇮🇳',
+              isOnline: Boolean(c.isOnline),
+              unreadCount: Number(c.unreadCount || 0),
+              lastMessageText: preview,
+              badge: u.svip?.levelCode
+                ? { type: 'vip', text: u.svip.levelCode, level: `ID ${c.userId || u.userId}` }
+                : null,
+              isOfficial: String(c.userTypeName || '').toLowerCase() === 'official',
+            };
+          })
+        );
+      } else {
+        setConversations([]);
+      }
+
+      const uCount = Number(unreadRes?.data?.unreadCount ?? unreadRes?.unreadCount ?? 0);
+      if (!Number.isNaN(uCount)) setUnreadCount(uCount);
 
       const rawFriends = friendsRes?.data?.data || (Array.isArray(friendsRes?.data) ? friendsRes.data : []);
       if (Array.isArray(rawFriends)) {
@@ -182,6 +226,13 @@ export default function MessageListScreen() {
       loadFriendsAndRequests();
     }, [loadFriendsAndRequests, route?.params?.initialTab])
   );
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('onSignalRPrivateMessage', () => {
+      loadFriendsAndRequests();
+    });
+    return () => sub.remove();
+  }, [loadFriendsAndRequests]);
 
   const handleApproveRequest = async (requestId, requesterName) => {
     if (!currentUserId || !requestId) return;
@@ -302,7 +353,11 @@ export default function MessageListScreen() {
             )}
           </View>
 
-          {item.badge ? (
+          {item.lastMessageText ? (
+            <Text style={[styles.userIdText, { color: '#BA36D2', marginTop: 2 }]} numberOfLines={1}>
+              {item.lastMessageText}
+            </Text>
+          ) : item.badge ? (
             <LinearGradient 
               colors={item.badge.type === 'official' ? ['#FFA100', '#FF5500'] : ['#FFD700', '#FF8C00']} 
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
@@ -316,6 +371,11 @@ export default function MessageListScreen() {
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {item.unreadCount > 0 && (
+            <View style={{ backgroundColor: '#FF3B30', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
+              <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>{item.unreadCount}</Text>
+            </View>
+          )}
           {item.isRealFriend && (
             <TouchableOpacity
               style={{ padding: 6 }}
@@ -345,7 +405,7 @@ export default function MessageListScreen() {
     ? OFFICIAL_ACHO_DATA
     : activeTab === 'Friends'
     ? friends
-    : MESSAGES_DATA;
+    : conversations;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -363,7 +423,7 @@ export default function MessageListScreen() {
           <TouchableOpacity style={{ alignItems: 'center', position: 'relative' }} onPress={() => setActiveTab('Message')}>
             <View style={{ flexDirection: 'row', position: 'relative' }}>
               <Text style={[styles.segmentText, activeTab === 'Message' && styles.activeSegmentText, { fontSize: activeTab === 'Message' ? 22 : 16 }]}>Message</Text>
-              <View style={styles.redDot} />
+              {unreadCount > 0 && <View style={styles.redDot} />}
             </View>
             {activeTab === 'Message' && <View style={{ position: 'absolute', bottom: -8, height: 3, width: 20, backgroundColor: colors.primary, borderRadius: 1.5 }} />}
           </TouchableOpacity>

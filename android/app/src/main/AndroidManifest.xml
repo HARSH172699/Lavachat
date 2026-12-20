@@ -62,6 +62,11 @@
             </intent-filter>
 
         </activity>
+
+        <service
+            android:name=".RoomExitService"
+            android:exported="false"
+            android:stopWithTask="false" />
         
     </application>
 </manifest>

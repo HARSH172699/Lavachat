@@ -380,3 +380,5 @@ export const globalStyles = StyleSheet.create({
     borderRadius: 8,
   },
 });
+
+export { rw, rh, rs, rf, FONTS, figmaText } from "../utils/responsive";

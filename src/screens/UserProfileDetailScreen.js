@@ -20,35 +20,118 @@ export default function UserProfileDetailScreen({ route }) {
     const [isEditModalVisible, setEditModalVisible] = useState(false);
     const [fetchedProfile, setFetchedProfile] = useState(null);
     const [userFriends, setUserFriends] = useState([]);
+    const [followersCount, setFollowersCount] = useState(0);
+    const [targetLevel, setTargetLevel] = useState(null);
+    const [isFollowingUser, setIsFollowingUser] = useState(false);
+    const [isAlreadyFriend, setIsAlreadyFriend] = useState(false);
+    const [incomingRequestId, setIncomingRequestId] = useState(null);
     const [requestSent, setRequestSent] = useState(false);
 
     useEffect(() => {
         const fetchUserProfile = async () => {
             if (targetUid) {
                 try {
-                    let url = `api/User/${currentUserId}/profile`;
-                    if (userId) {
-                        url += `?visitorUserId=${userId}`;
+                    let url = `api/User/${targetUid}/profile`;
+                    if (!isOwnProfile && currentUserId) {
+                        url += `?visitorUserId=${currentUserId}`;
                     }
-                    const [response, friendsRes] = await Promise.all([
+                    const [response, friendsRes, followersRes, levelRes, myFollowingRes, myFriendsRes, myReqsRes] = await Promise.all([
                         apiService.get(url).catch(() => null),
                         apiService.get(`api/User/${targetUid}/friends?page=1&pageSize=10`).catch(() => null),
+                        apiService.get(`api/User/${targetUid}/followers?page=1&pageSize=10`).catch(() => null),
+                        apiService.get(`api/UserLevel/user/${targetUid}`).catch(() => null),
+                        !isOwnProfile && currentUserId ? apiService.get(`api/User/${currentUserId}/following`).catch(() => null) : Promise.resolve(null),
+                        !isOwnProfile && currentUserId ? apiService.get(`api/User/${currentUserId}/friends?page=1&pageSize=50`).catch(() => null) : Promise.resolve(null),
+                        !isOwnProfile && currentUserId ? apiService.get(`api/User/${currentUserId}/friend-requests?page=1&pageSize=50`).catch(() => null) : Promise.resolve(null),
                     ]);
                     if (response?.success && response?.data) {
                         setFetchedProfile(response.data);
                     }
                     const fList = friendsRes?.data?.data || (Array.isArray(friendsRes?.data) ? friendsRes.data : []);
                     setUserFriends(Array.isArray(fList) ? fList : []);
+                    const totalFollowers =
+                        followersRes?.data?.pagination?.totalCount ??
+                        (Array.isArray(followersRes?.data?.data) ? followersRes.data.data.length : 0);
+                    setFollowersCount(totalFollowers);
+
+                    const lvlNum = levelRes?.data?.currentLevel?.levelNumber ?? levelRes?.data?.levelNumber;
+                    if (lvlNum != null) setTargetLevel(Number(lvlNum));
+
+                    const followingList = myFollowingRes?.data?.data || myFollowingRes?.data || [];
+                    if (Array.isArray(followingList)) {
+                        setIsFollowingUser(followingList.some(u => String(u.id ?? u.userId) === String(targetUid)));
+                    }
+                    const myFriendsList = myFriendsRes?.data?.data || myFriendsRes?.data || [];
+                    if (Array.isArray(myFriendsList)) {
+                        setIsAlreadyFriend(myFriendsList.some(f => String(f.id ?? f.userId) === String(targetUid)));
+                    }
+                    const myReqsList = myReqsRes?.data?.data || myReqsRes?.data || [];
+                    if (Array.isArray(myReqsList)) {
+                        const matchReq = myReqsList.find(r => String(r.userId ?? r.senderId) === String(targetUid));
+                        setIncomingRequestId(matchReq ? (matchReq.requestId ?? matchReq.id) : null);
+                    }
                 } catch (error) {
                     console.error("Error fetching user profile:", error);
                 }
             }
         };
         fetchUserProfile();
-    }, [userId, currentUserId, targetUid]);
+    }, [userId, currentUserId, targetUid, isOwnProfile]);
+
+    const handleToggleFollow = async () => {
+        if (!currentUserId || !targetUid || isOwnProfile) return;
+        const prev = isFollowingUser;
+        setIsFollowingUser(!prev);
+        try {
+            if (prev) {
+                await apiService.delete(`api/User/${targetUid}/follow/${currentUserId}`);
+                setFollowersCount(c => Math.max(0, c - 1));
+            } else {
+                await apiService.post(`api/User/${targetUid}/follow`, { followerId: Number(currentUserId) });
+                setFollowersCount(c => c + 1);
+            }
+        } catch (err) {
+            setIsFollowingUser(prev);
+            Alert.alert('Follow Error', err?.response?.data?.message || 'Could not update follow status.');
+        }
+    };
 
     const handleSendFriendRequest = async () => {
         if (!currentUserId || !targetUid || isOwnProfile) return;
+        if (isAlreadyFriend) {
+            Alert.alert('Remove Friend', `Remove ${user.name} from your friends?`, [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Remove',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            const res = await apiService.delete(`api/User/${currentUserId}/friend/${targetUid}`);
+                            if (res?.success) {
+                                setIsAlreadyFriend(false);
+                                Alert.alert('Removed', 'Friend removed.');
+                            }
+                        } catch (err) {
+                            Alert.alert('Error', err?.response?.data?.message || 'Could not remove friend.');
+                        }
+                    },
+                },
+            ]);
+            return;
+        }
+        if (incomingRequestId) {
+            try {
+                const res = await apiService.post(`api/User/${currentUserId}/friend-request/${incomingRequestId}/approve`, {});
+                if (res?.success) {
+                    setIncomingRequestId(null);
+                    setIsAlreadyFriend(true);
+                    Alert.alert('Friend Added', `You and ${user.name} are now friends!`);
+                }
+            } catch (err) {
+                Alert.alert('Error', err?.response?.data?.message || 'Could not approve request.');
+            }
+            return;
+        }
         try {
             const res = await apiService.post(`api/User/${currentUserId}/friend-request`, {
                 receiverId: Number(targetUid),
@@ -66,6 +149,10 @@ export default function UserProfileDetailScreen({ route }) {
 
     // Prioritize fetched profile, then searchedProfile, then currentUserProfile
     const profile = fetchedProfile || searchedProfile || currentUserProfile;
+    const rawAvatarPath = profile?.profilePictureUrl || profile?.avatarUrl || null;
+    const resolvedAvatar = rawAvatarPath && typeof rawAvatarPath === 'string' && rawAvatarPath !== 'string'
+        ? (rawAvatarPath.startsWith('http') ? rawAvatarPath : `https://landing.hostingsky.in${rawAvatarPath.startsWith('/') ? '' : '/'}${rawAvatarPath}`)
+        : null;
 
     // Map profile data to screen data
     const user = {
@@ -73,10 +160,10 @@ export default function UserProfileDetailScreen({ route }) {
         id: profile?.profileId || profile?.id || "N/A",
         gender: profile?.gender || "male",
         age: 18, // Default or calculate from DOB if available
-        followers: profile?.followers || 0,
-        level: 2,    // Placeholder
+        followers: followersCount || profile?.followers || 0,
+        level: targetLevel || profile?.level?.levelNumber || profile?.levelNumber || 1,
         location: profile?.countryName || profile?.country || "India",
-        avatar: profile?.profilePictureUrl || profile?.avatarUrl || null
+        avatar: resolvedAvatar
     };
 
     return (
@@ -100,23 +187,42 @@ export default function UserProfileDetailScreen({ route }) {
                         <Pencil color="#fff" size={24} />
                     </TouchableOpacity>
                 ) : (
-                    <TouchableOpacity
-                        onPress={handleSendFriendRequest}
-                        style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            backgroundColor: requestSent ? 'rgba(255,255,255,0.2)' : colors.primary,
-                            paddingHorizontal: 12,
-                            paddingVertical: 6,
-                            borderRadius: 16,
-                            gap: 5,
-                        }}
-                    >
-                        <UserPlus color={requestSent ? '#fff' : '#000'} size={15} />
-                        <Text style={{ color: requestSent ? '#fff' : '#000', fontSize: 12, fontWeight: '700' }}>
-                            {requestSent ? 'Requested' : 'Add Friend'}
-                        </Text>
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <TouchableOpacity
+                            onPress={handleToggleFollow}
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                backgroundColor: isFollowingUser ? 'rgba(255,255,255,0.2)' : '#EC4899',
+                                paddingHorizontal: 12,
+                                paddingVertical: 6,
+                                borderRadius: 16,
+                                gap: 4,
+                            }}
+                        >
+                            <Heart color="#fff" fill={isFollowingUser ? '#fff' : 'none'} size={14} />
+                            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>
+                                {isFollowingUser ? 'Following' : 'Follow'}
+                            </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={handleSendFriendRequest}
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                backgroundColor: (requestSent || isAlreadyFriend) ? 'rgba(255,255,255,0.2)' : colors.primary,
+                                paddingHorizontal: 12,
+                                paddingVertical: 6,
+                                borderRadius: 16,
+                                gap: 5,
+                            }}
+                        >
+                            <UserPlus color={(requestSent || isAlreadyFriend) ? '#fff' : '#000'} size={15} />
+                            <Text style={{ color: (requestSent || isAlreadyFriend) ? '#fff' : '#000', fontSize: 12, fontWeight: '700' }}>
+                                {isAlreadyFriend ? 'Friends ✓' : incomingRequestId ? 'Accept' : requestSent ? 'Requested' : 'Add Friend'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
                 )}
             </View>
 

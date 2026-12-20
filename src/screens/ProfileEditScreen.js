@@ -436,7 +436,7 @@ export default function ProfileEditScreen() {
     };
 
     const handleSelectAvatar = () => {
-        launchImageLibrary({ mediaType: 'photo', quality: 0.8 }, (response) => {
+        launchImageLibrary({ mediaType: 'photo', quality: 0.8 }, async (response) => {
             if (response.assets && response.assets.length > 0) {
                 const asset = response.assets[0];
                 const fileObj = {
@@ -446,7 +446,19 @@ export default function ProfileEditScreen() {
                 };
                 setAvatarFile(fileObj);
                 setAvatarLocalUri(asset.uri);
-                saveProfileData({ avatarFile: fileObj });
+                try {
+                    const formData = new FormData();
+                    formData.append('image', {
+                        uri: Platform.OS === 'android' ? asset.uri : asset.uri.replace('file://', ''),
+                        name: asset.fileName || 'avatar.jpg',
+                        type: asset.type || 'image/jpeg',
+                    });
+                    await apiService.post(`api/User/${userId}/avatar`, formData, {
+                        headers: { 'Content-Type': 'multipart/form-data' },
+                    });
+                } catch (e) {
+                    saveProfileData({ avatarFile: fileObj });
+                }
             }
         });
     };
@@ -916,7 +928,21 @@ export default function ProfileEditScreen() {
 
                     <View style={styles.hobbiesFooter}>
                         <Text style={styles.hobbiesSelectedCount}>Selected:{selectedHobbies.length}/10</Text>
-                        <TouchableOpacity style={styles.hobbiesDoneBtn} onPress={() => { setHobbiesModalVisible(false); saveProfileData({ selectedHobbies }); }}>
+                        <TouchableOpacity
+                            style={styles.hobbiesDoneBtn}
+                            onPress={() => {
+                                setHobbiesModalVisible(false);
+                                if (userId) {
+                                    apiService
+                                        .post('api/User/SaveUserHobbies', {
+                                            userId: Number(userId),
+                                            hobbyIds: selectedHobbies.map((h) => Number(h.id)).filter(Boolean),
+                                        })
+                                        .catch(() => {});
+                                }
+                                saveProfileData({ selectedHobbies });
+                            }}
+                        >
                             <Text style={styles.hobbiesDoneText}>Done</Text>
                         </TouchableOpacity>
                     </View>

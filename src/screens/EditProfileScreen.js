@@ -23,6 +23,7 @@ export default function EditProfileScreen() {
 
     const [activeTab, setActiveTab] = useState('About Me');
     const [profileData, setProfileData] = useState(null);
+    const [statsCounts, setStatsCounts] = useState({ friends: 0, following: 0, followers: 0 });
     const [loading, setLoading] = useState(true);
     const dispatch = useDispatch();
     const selectedCover = useSelector((state) => state.auth.selectedCover);
@@ -37,11 +38,24 @@ export default function EditProfileScreen() {
             return;
         }
         try {
-            const result = await apiService.get(`api/User/${userId}/profile`);
-            if (result.success) {
-                console.log('Profile Data fetched successfully:', result.data);
-                setProfileData(result.data);
+            const [result, friendsRes, followersRes, followingRes, hobbiesRes] = await Promise.all([
+                apiService.get(`api/User/${userId}/profile`).catch(() => null),
+                apiService.get(`api/User/${userId}/friends?page=1&pageSize=10`).catch(() => null),
+                apiService.get(`api/User/${userId}/followers?page=1&pageSize=10`).catch(() => null),
+                apiService.get(`api/User/${userId}/following`).catch(() => null),
+                apiService.get(`api/User/GetUserHobbies/${userId}`).catch(() => null),
+            ]);
+            if (result?.success && result?.data) {
+                const extraHobbies = Array.isArray(hobbiesRes?.data) ? hobbiesRes.data : [];
+                setProfileData({
+                    ...result.data,
+                    hobbies: result.data.hobbies?.length > 0 ? result.data.hobbies : extraHobbies,
+                });
             }
+            const fCount = friendsRes?.data?.pagination?.totalCount ?? (Array.isArray(friendsRes?.data?.data) ? friendsRes.data.data.length : 0);
+            const flwrsCount = followersRes?.data?.pagination?.totalCount ?? (Array.isArray(followersRes?.data?.data) ? followersRes.data.data.length : 0);
+            const flwngCount = followingRes?.data?.pagination?.totalCount ?? (Array.isArray(followingRes?.data?.data) ? followingRes.data.data.length : Array.isArray(followingRes?.data) ? followingRes.data.length : 0);
+            setStatsCounts({ friends: fCount, followers: flwrsCount, following: flwngCount });
         } catch (error) {
             console.error('Error fetching profile:', error);
         } finally {
@@ -779,15 +793,15 @@ export default function EditProfileScreen() {
                     {/* 4. Stats Row */}
                     <View style={styles.statsRow}>
                         <View style={styles.statItem}>
-                            <Text style={styles.statNumber}>{profileData?.friends || 0}</Text>
+                            <Text style={styles.statNumber}>{statsCounts.friends || profileData?.friends || 0}</Text>
                             <Text style={styles.statLabel}>Friends</Text>
                         </View>
                         <View style={styles.statItem}>
-                            <Text style={styles.statNumber}>{profileData?.following || 0}</Text>
+                            <Text style={styles.statNumber}>{statsCounts.following || profileData?.following || 0}</Text>
                             <Text style={styles.statLabel}>Following</Text>
                         </View>
                         <View style={styles.statItem}>
-                            <Text style={styles.statNumber}>{profileData?.followers || 0}</Text>
+                            <Text style={styles.statNumber}>{statsCounts.followers || profileData?.followers || 0}</Text>
                             <Text style={styles.statLabel}>Followers</Text>
                         </View>
                         <View style={styles.statItem}>

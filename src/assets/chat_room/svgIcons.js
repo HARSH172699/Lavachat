@@ -109,3 +109,12 @@ export const CHAT_MONEY_BAG_IL_SVG = `<svg width="9" height="9" viewBox="0 0 9.1
   <rect x="2.586" y="2.479" width="4.3" height="0.67" rx="0.335" fill="#F16C7A" stroke="#3A312A" stroke-width="0.15"/>
 </svg>`;
 
+export const REPORT_PLUS_SVG = `<svg preserveAspectRatio="none" overflow="visible" width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M9.25 7.5L14.625 2.125C15.125 1.625 15.125 0.875 14.625 0.375C14.125 -0.125 13.375 -0.125 12.875 0.375L7.5 5.75L2.125 0.375C1.625 -0.125 0.875 -0.125 0.375 0.375C-0.125 0.875 -0.125 1.625 0.375 2.125L5.75 7.5L0.375 12.875C-0.125 13.375 -0.125 14.125 0.375 14.625C0.625 14.875 0.875 15 1.25 15C1.625 15 1.875 14.875 2.125 14.625L7.5 9.25L12.875 14.625C13.125 14.875 13.5 15 13.75 15C14 15 14.375 14.875 14.625 14.625C15.125 14.125 15.125 13.375 14.625 12.875L9.25 7.5Z" fill="white" fill-opacity="0.51"/>
+</svg>`;
+
+export const TIPS_BACK_ARROW_SVG = `<svg preserveAspectRatio="none" overflow="visible" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path opacity="0.11" d="M20 0C23.9556 0 27.8224 1.17298 31.1114 3.37061C34.4004 5.56824 36.9638 8.69181 38.4776 12.3463C39.9913 16.0009 40.3874 20.0222 39.6157 23.9018C38.844 27.7814 36.9392 31.3451 34.1421 34.1421C31.3451 36.9392 27.7814 38.844 23.9018 39.6157C20.0222 40.3874 16.0009 39.9913 12.3463 38.4776C8.69181 36.9638 5.56824 34.4004 3.37061 31.1114C1.17298 27.8224 0 23.9556 0 20C0 14.6957 2.10714 9.60859 5.85786 5.85786C9.60859 2.10714 14.6957 0 20 0Z" fill="white"/>
+  <path d="M22 26L16 20L22 14" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
+</svg>`;
+

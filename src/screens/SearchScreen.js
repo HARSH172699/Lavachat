@@ -11,17 +11,47 @@ import {
   SafeAreaView,
   Keyboard
 } from 'react-native';
-import { ChevronLeft, Search, User2, MessageCircle } from 'lucide-react-native';
+import { ChevronLeft, Search, User2, MessageCircle, UserPlus } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSelector } from 'react-redux';
 import apiService from '../services/apiService';
 import { verticalScale, scale, moderateScale } from 'react-native-size-matters';
 import { colors } from '../styles/globalStyles';
 
 export default function SearchScreen() {
   const navigation = useNavigation();
+  const currentUserId = useSelector((state) => state.auth.userId);
   const [searchId, setSearchId] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
+  const [requestedIds, setRequestedIds] = useState(new Set());
+
+  const resolveAvatarUrl = (path) => {
+    if (!path || typeof path !== 'string' || path === 'string' || path.trim() === '') return null;
+    if (path.startsWith('http://') || path.startsWith('https://')) return path;
+    return `https://landing.hostingsky.in${path.startsWith('/') ? '' : '/'}${path}`;
+  };
+
+  const handleAddFriend = async (targetId, targetName) => {
+    if (!currentUserId || !targetId) return;
+    if (String(currentUserId) === String(targetId)) {
+      Alert.alert('Info', 'You cannot add yourself.');
+      return;
+    }
+    try {
+      const res = await apiService.post(`api/User/${currentUserId}/friend-request`, {
+        receiverId: Number(targetId),
+      });
+      if (res?.success) {
+        setRequestedIds((prev) => new Set(prev).add(String(targetId)));
+        Alert.alert('Friend Request', res?.message || `Request sent to ${targetName || 'user'}!`);
+      } else {
+        Alert.alert('Friend Request', res?.message || 'Could not send friend request.');
+      }
+    } catch (err) {
+      Alert.alert('Friend Request', err?.response?.data?.message || 'Failed to send friend request.');
+    }
+  };
 
   const handleSearch = async () => {
     if (!searchId.trim()) {
@@ -120,18 +150,36 @@ export default function SearchScreen() {
               onPress={navigateToProfile}
             >
               <Image 
-                source={result.profilePictureUrl ? { uri: result.profilePictureUrl } : require('../assets/av1.jpg')} 
+                source={resolveAvatarUrl(result.profilePictureUrl || result.avatarUrl) ? { uri: resolveAvatarUrl(result.profilePictureUrl || result.avatarUrl) } : require('../assets/av1.jpg')} 
                 style={styles.avatar} 
               />
               <View style={styles.profileInfo}>
-                <Text style={styles.profileName}>{result.name || "Unknown User"}</Text>
+                <Text style={styles.profileName}>{result.name || result.displayName || "Unknown User"}</Text>
                 <Text style={styles.profileIdText}>ID: {result.profileId || result.id}</Text>
-                {/* {result.isRoomParticipant && (
-                  <View style={styles.liveBadge}>
-                    <Text style={styles.liveText}>In Room</Text>
-                  </View>
-                )} */}
               </View>
+              {currentUserId && String(result.id) !== String(currentUserId) ? (
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    handleAddFriend(result.id, result.name || result.displayName);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: requestedIds.has(String(result.id)) ? 'rgba(255,255,255,0.15)' : colors.primary,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 14,
+                    marginRight: 8,
+                    gap: 4,
+                  }}
+                >
+                  <UserPlus color={requestedIds.has(String(result.id)) ? '#fff' : '#000'} size={14} />
+                  <Text style={{ color: requestedIds.has(String(result.id)) ? '#fff' : '#000', fontSize: 11, fontWeight: '700' }}>
+                    {requestedIds.has(String(result.id)) ? 'Sent' : 'Add'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
               <ChevronLeft color="#aaa" size={24} style={{ transform: [{ rotate: '180deg' }] }} />
             </TouchableOpacity>
           )}

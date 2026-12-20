@@ -79,30 +79,46 @@ class SignalRService {
         }
     }
 
+    // Helper to extract message + optional media URL from SignalR payloads
+    _emitSignalRMessage(primary, secondary, eventLabel) {
+        console.log(`⚡ SignalR Received (${eventLabel}):`, primary, secondary);
+        const pObj = primary && typeof primary === 'object' ? primary : null;
+        const sObj = secondary && typeof secondary === 'object' ? secondary : null;
+        const text =
+            typeof secondary === 'string'
+                ? secondary
+                : (sObj?.text ?? sObj?.Text ?? sObj?.message ?? sObj?.Message ?? pObj?.text ?? pObj?.Text ?? pObj?.message ?? pObj?.Message ?? '');
+        const userId =
+            pObj?.userId ?? pObj?.UserId ?? pObj?.senderId ?? pObj?.SenderId ?? pObj?.id ?? (typeof primary === 'number' ? primary : null);
+        const username =
+            pObj?.username ?? pObj?.userName ?? pObj?.UserName ?? pObj?.senderName ?? pObj?.SenderName ?? pObj?.name ?? 'User';
+        const mediaUrl =
+            sObj?.mediaUrl ?? sObj?.MediaUrl ?? sObj?.imageUrl ?? sObj?.ImageUrl ?? sObj?.imageUri ?? sObj?.ImageUri ??
+            pObj?.mediaUrl ?? pObj?.MediaUrl ?? pObj?.imageUrl ?? pObj?.ImageUrl ?? pObj?.imageUri ?? pObj?.ImageUri ??
+            null;
+
+        const msgId =
+            pObj?.id ?? pObj?.Id ?? pObj?.messageId ?? pObj?.MessageId ??
+            sObj?.id ?? sObj?.Id ?? sObj?.messageId ?? sObj?.MessageId ?? null;
+
+        DeviceEventEmitter.emit('onSignalRMessage', {
+            id: msgId,
+            userId,
+            username,
+            text,
+            mediaUrl,
+            imageUri: mediaUrl,
+        });
+    }
+
     // Helper to keep code clean
     _registerListeners(conn) {
         conn.on("ReceiveMessage", (userObj, msgText) => {
-            console.log("⚡ SignalR Received (ReceiveMessage):", userObj, msgText);
-            const text = typeof msgText === 'string' ? msgText : (msgText?.text || userObj?.text || '');
-            const userId = userObj?.userId || userObj?.id || (typeof userObj === 'number' ? userObj : null);
-            const username = userObj?.username || userObj?.userName || userObj?.name || "User";
-            DeviceEventEmitter.emit('onSignalRMessage', {
-                userId,
-                username,
-                text
-            });
+            this._emitSignalRMessage(userObj, msgText, "ReceiveMessage");
         });
 
         conn.on("ReceiveRoomMessage", (data, msgText) => {
-            console.log("⚡ SignalR Received (ReceiveRoomMessage):", data, msgText);
-            const text = typeof msgText === 'string' ? msgText : (data?.text || data?.message || '');
-            const userId = data?.userId || data?.id;
-            const username = data?.username || data?.userName || data?.name || "User";
-            DeviceEventEmitter.emit('onSignalRMessage', {
-                userId,
-                username,
-                text
-            });
+            this._emitSignalRMessage(data, msgText, "ReceiveRoomMessage");
         });
 
         conn.on("SeatUpdated", (data) => {
@@ -113,6 +129,44 @@ class SignalRService {
         conn.on("SeatInviteReceived", (data) => {
             console.log("⚡ SignalR Received (SeatInviteReceived):", data);
             DeviceEventEmitter.emit('onSignalRSeatInviteReceived', data);
+        });
+
+        conn.on("GiftReceived", (data) => {
+            console.log("🎁 SignalR Received (GiftReceived):", data);
+            DeviceEventEmitter.emit('onSignalRGiftReceived', data);
+        });
+
+        conn.on("SeatEmojiReceived", (data) => {
+            console.log("😀 SignalR Received (SeatEmojiReceived):", data);
+            DeviceEventEmitter.emit('onSignalRSeatEmojiReceived', data);
+        });
+
+        conn.on("RoomSettingsUpdated", (data) => {
+            console.log("⚙️ SignalR Received (RoomSettingsUpdated):", data);
+            DeviceEventEmitter.emit('onSignalRRoomSettingsUpdated', data);
+        });
+
+        conn.on("RoomMessagesDeleted", (data) => {
+            console.log("🗑️ SignalR Received (RoomMessagesDeleted):", data);
+            DeviceEventEmitter.emit('onSignalRRoomMessagesDeleted', data);
+        });
+
+        conn.on("ReceivePrivateMessage", (data) => {
+            console.log("💬 SignalR Received (ReceivePrivateMessage):", data);
+            if (!data || typeof data !== 'object') return;
+            DeviceEventEmitter.emit('onSignalRPrivateMessage', {
+                id: data.id ?? data.Id ?? data.messageId ?? data.MessageId ?? null,
+                senderId: data.senderId ?? data.SenderId ?? null,
+                receiverId: data.receiverId ?? data.ReceiverId ?? null,
+                messageType: Number(data.messageType ?? data.MessageType ?? 1),
+                messageTypeName: data.messageTypeName ?? data.MessageTypeName ?? null,
+                text: data.text ?? data.Text ?? data.message ?? data.Message ?? '',
+                mediaUrl: data.mediaUrl ?? data.MediaUrl ?? null,
+                referenceId: data.referenceId ?? data.ReferenceId ?? null,
+                isRead: Boolean(data.isRead ?? data.IsRead ?? false),
+                sentAt: data.sentAt ?? data.SentAt ?? new Date().toISOString(),
+                raw: data,
+            });
         });
     }
 
@@ -142,6 +196,28 @@ class SignalRService {
                     console.log("⚠️ Hub.JoinGroup Failed:", e3);
                 }
             }
+        }
+    }
+
+    // SEND SEAT EMOJI
+    async sendSeatEmoji(roomId, userId, seatNumber, emojiId) {
+        if (!this.isConnected()) {
+            console.log("❌ SignalR not connected (SendSeatEmoji)");
+            return null;
+        }
+        try {
+            const result = await this.connection.invoke(
+                "SendSeatEmoji",
+                Number(roomId),
+                Number(userId),
+                Number(seatNumber),
+                String(emojiId)
+            );
+            console.log("😀 Hub.SendSeatEmoji Result:", result);
+            return result;
+        } catch (err) {
+            console.log("❌ Hub.SendSeatEmoji Failed:", err);
+            throw err;
         }
     }
 

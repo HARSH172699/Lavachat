@@ -1,10 +1,29 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView, Platform, StatusBar, Alert } from 'react-native';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useSelector } from 'react-redux';
+import apiService from '../services/apiService';
 
 export default function SettingScreen() {
     const navigation = useNavigation();
+    const userId = useSelector((state) => state.auth.userId);
+    const [languageLabel, setLanguageLabel] = useState('English');
+
+    useFocusEffect(
+        useCallback(() => {
+            if (!userId) return;
+            apiService
+                .get(`api/User/${userId}/settings`)
+                .then((res) => {
+                    const s = res?.data?.settings || res?.data || res?.settings || res || {};
+                    if (s?.languageName) {
+                        setLanguageLabel(s.languageName);
+                    }
+                })
+                .catch(() => {});
+        }, [userId])
+    );
 
     const handleOptionPress = (optionName) => {
         if (optionName === 'App Language') {
@@ -59,7 +78,7 @@ export default function SettingScreen() {
                     <TouchableOpacity onPress={() => handleOptionPress('App Language')} style={styles.optionRow}>
                         <Text style={styles.optionLabel}>App Language</Text>
                         <View style={styles.rightValueWrapper}>
-                            <Text style={styles.optionValue}>English</Text>
+                            <Text style={styles.optionValue}>{languageLabel}</Text>
                             <ChevronRight color="#8B7A6A" size={16} />
                         </View>
                     </TouchableOpacity>

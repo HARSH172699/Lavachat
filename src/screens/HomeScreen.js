@@ -190,11 +190,40 @@ const styles = StyleSheet.create({
 function BannerCarousel() {
   const scrollRef = useRef(null);
   const [index, setIndex] = useState(0);
+  const [bannerSources, setBannerSources] = useState(banners);
 
   useEffect(() => {
+    let mounted = true;
+    apiService
+      .get('api/Banner')
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        if (mounted && list.length > 0) {
+          const mapped = list
+            .map((b) => {
+              const rawUrl = b?.imageUrl || b?.bannerUrl || b?.imagePath || b?.url;
+              if (!rawUrl || typeof rawUrl !== 'string') return null;
+              const uri = rawUrl.startsWith('http')
+                ? rawUrl
+                : `https://landing.hostingsky.in${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+              return { uri };
+            })
+            .filter(Boolean);
+          if (mapped.length > 0) {
+            setBannerSources(mapped);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (bannerSources.length <= 1) return undefined;
     const id = setInterval(() => {
-      const next = (index + 1) % banners.length;
-      // scrollRef.current?.scrollTo({ x: next * width, animated: true });
+      const next = (index + 1) % bannerSources.length;
       scrollRef.current?.scrollTo({
         x: next * (Dimensions.get('window').width - 32),
         animated: true,
@@ -204,7 +233,7 @@ function BannerCarousel() {
     }, 3000);
 
     return () => clearInterval(id);
-  }, [index]);
+  }, [index, bannerSources.length]);
 
   return (
     <View style={{ width, height: verticalScale(100), marginTop: 0, paddingHorizontal: 16 }}>
@@ -218,13 +247,13 @@ function BannerCarousel() {
           setIndex(i);
         }}
       >
-        {banners.map((b, i) => (
+        {bannerSources.map((b, i) => (
           <Image key={i} source={b} style={[globalStyles.banner, { height: verticalScale(100) }]} resizeMode="cover" />
         ))}
       </ScrollView>
 
       <View style={globalStyles.dots}>
-        {banners.map((_, i) => (
+        {bannerSources.map((_, i) => (
           <View
             key={i}
             style={[globalStyles.dot, index === i && globalStyles.dotActive]}
@@ -766,6 +795,7 @@ export default function HomeScreen({ navigation }) {
   const [isCountryModalVisible, setCountryModalVisible] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState('Global');
   const [friendUserIds, setFriendUserIds] = useState(new Set());
+  const [followerUserIds, setFollowerUserIds] = useState(new Set());
   const TABS = ['Recent', 'Popular', 'Official', 'Friends', 'Relationship', 'Followers', 'Gaming'];
 
   const COUNTRIES = [
@@ -908,9 +938,10 @@ export default function HomeScreen({ navigation }) {
     if (userId) {
       const fetchProfile = async () => {
         try {
-          const [response, friendsRes] = await Promise.all([
+          const [response, friendsRes, followersRes] = await Promise.all([
             apiService.get(`api/User/${userId}/profile`).catch(() => null),
             apiService.get(`api/User/${userId}/friends?page=1&pageSize=50`).catch(() => null),
+            apiService.get(`api/User/${userId}/followers?page=1&pageSize=50`).catch(() => null),
           ]);
           if (response?.success && response?.data) {
             dispatch(setProfile(response.data));
@@ -918,6 +949,10 @@ export default function HomeScreen({ navigation }) {
           const list = friendsRes?.data?.data || (Array.isArray(friendsRes?.data) ? friendsRes.data : []);
           if (Array.isArray(list)) {
             setFriendUserIds(new Set(list.map(f => String(f.id))));
+          }
+          const followersList = followersRes?.data?.data || (Array.isArray(followersRes?.data) ? followersRes.data : []);
+          if (Array.isArray(followersList)) {
+            setFollowerUserIds(new Set(followersList.map(f => String(f.id))));
           }
         } catch (error) {
           console.error("Error fetching profile on HomeScreen:", error);
@@ -946,6 +981,13 @@ export default function HomeScreen({ navigation }) {
       return rooms.filter(r =>
         friendUserIds.has(String(r.createdBy)) ||
         (Array.isArray(r.participants) && r.participants.some(p => friendUserIds.has(String(p.userId))))
+      );
+    }
+    if (activeTab === 'Followers') {
+      if (!Array.isArray(rooms)) return [];
+      return rooms.filter(r =>
+        followerUserIds.has(String(r.createdBy)) ||
+        (Array.isArray(r.participants) && r.participants.some(p => followerUserIds.has(String(p.userId))))
       );
     }
 

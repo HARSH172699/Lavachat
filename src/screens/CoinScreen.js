@@ -1,14 +1,122 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, SafeAreaView, StatusBar, Dimensions, Platform } from 'react-native';
-import { ChevronLeft, HelpCircle, ChevronRight, FileText, UserCircle, CreditCard, ChevronDown } from 'lucide-react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, SafeAreaView, StatusBar, Dimensions, Platform, Modal, ActivityIndicator, Alert } from 'react-native';
+import { ChevronLeft, HelpCircle, ChevronRight, FileText, UserCircle, CreditCard, ChevronDown, X } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSelector } from 'react-redux';
 import LinearGradient from 'react-native-linear-gradient';
+import apiService from '../services/apiService';
 
 const { width } = Dimensions.get('window');
 
 export default function CoinScreen() {
     const navigation = useNavigation();
+    const userId = useSelector((state) => state.auth.userId);
     const [activeTab, setActiveTab] = useState('Coin');
+    const [coinBalance, setCoinBalance] = useState(0);
+    const [currencies, setCurrencies] = useState([]);
+    const [selectedCurrencyId, setSelectedCurrencyId] = useState(1);
+    const [packages, setPackages] = useState([]);
+    const [loadingPackages, setLoadingPackages] = useState(false);
+    const [purchasingId, setPurchasingId] = useState(null);
+    const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [historyTab, setHistoryTab] = useState('transactions'); // 'transactions' | 'purchases'
+    const [transactions, setTransactions] = useState([]);
+    const [purchases, setPurchases] = useState([]);
+    const [loadingHistory, setLoadingHistory] = useState(false);
+
+    const fetchWalletData = useCallback(async () => {
+        if (!userId) return;
+        try {
+            const [balRes, curRes] = await Promise.all([
+                apiService.get(`api/Wallet/${userId}/balance`).catch(() => null),
+                apiService.get('api/CoinPackage/currencies').catch(() => null),
+            ]);
+            const bal = balRes?.data?.coinBalance ?? balRes?.coinBalance;
+            if (bal !== undefined && bal !== null && !Number.isNaN(Number(bal))) {
+                setCoinBalance(Number(bal));
+            }
+            const curList = Array.isArray(curRes?.data) ? curRes.data : [];
+            if (curList.length > 0) {
+                setCurrencies(curList);
+            }
+        } catch (err) {
+            console.log('Wallet load error:', err?.message || err);
+        }
+    }, [userId]);
+
+    const fetchPackages = useCallback(async (curId) => {
+        setLoadingPackages(true);
+        try {
+            const res = await apiService.get('api/CoinPackage/packages', curId ? { currencyId: curId } : {});
+            const list = Array.isArray(res?.data) ? res.data : [];
+            setPackages(list);
+        } catch (err) {
+            console.log('Packages load error:', err?.message || err);
+        } finally {
+            setLoadingPackages(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchWalletData();
+    }, [fetchWalletData]);
+
+    useEffect(() => {
+        fetchPackages(selectedCurrencyId);
+    }, [selectedCurrencyId, fetchPackages]);
+
+    const handlePurchasePackage = (pkg) => {
+        if (!userId || purchasingId) return;
+        const priceObj = (pkg.prices || []).find((p) => Number(p.currencyId) === Number(selectedCurrencyId)) || (pkg.prices || [])[0];
+        const priceLabel = priceObj ? `${priceObj.currencyCode} ${priceObj.price}` : '';
+        Alert.alert(
+            `Recharge ${pkg.packageName}`,
+            `Purchase ${Number(pkg.onlineCoins || pkg.offlineCoins || 0).toLocaleString()} coins${priceLabel ? ` (${priceLabel})` : ''}?`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Confirm',
+                    onPress: async () => {
+                        setPurchasingId(pkg.packageId);
+                        try {
+                            const res = await apiService.post('api/CoinPackage/purchase', {
+                                merchantUserId: 0,
+                                userId: Number(userId),
+                                packageId: Number(pkg.packageId),
+                                currencyId: Number(selectedCurrencyId || priceObj?.currencyId || 1),
+                                referenceId: `app-${userId}-${Date.now()}`,
+                                note: `In-app purchase: ${pkg.packageName}`,
+                            });
+                            await fetchWalletData();
+                            Alert.alert('Success', res?.message || 'Coins credited to your wallet!');
+                        } catch (err) {
+                            Alert.alert('Purchase Failed', err?.response?.data?.message || 'Could not complete purchase.');
+                        } finally {
+                            setPurchasingId(null);
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
+    const openHistoryModal = async () => {
+        setShowHistoryModal(true);
+        if (!userId) return;
+        setLoadingHistory(true);
+        try {
+            const [txRes, purRes] = await Promise.all([
+                apiService.get(`api/Wallet/${userId}/transactions`, { page: 1, pageSize: 20 }).catch(() => null),
+                apiService.get(`api/CoinPackage/purchase-history/${userId}`, { page: 1, pageSize: 20 }).catch(() => null),
+            ]);
+            const txList = Array.isArray(txRes?.data?.data) ? txRes.data.data : [];
+            const purList = Array.isArray(purRes?.data?.records) ? purRes.data.records : [];
+            setTransactions(txList);
+            setPurchases(purList);
+        } finally {
+            setLoadingHistory(false);
+        }
+    };
 
     return (
         <SafeAreaView style={styles.container}>
@@ -22,7 +130,7 @@ export default function CoinScreen() {
 
                 <Text style={styles.headerTitle}>Wallet</Text>
 
-                <TouchableOpacity style={styles.iconBtn}>
+                <TouchableOpacity style={styles.iconBtn} onPress={openHistoryModal}>
                     <FileText color="#111827" size={24} />
                 </TouchableOpacity>
             </View>
@@ -53,16 +161,16 @@ export default function CoinScreen() {
 
                     <View style={styles.mainBalanceRow}>
                         <Image source={{ uri: 'https://img.icons8.com/fluency/96/coins.png' }} style={styles.bigCoinIcon} />
-                        <Text style={styles.mainBalanceText}>4832327</Text>
+                        <Text style={styles.mainBalanceText}>{coinBalance.toLocaleString()}</Text>
                     </View>
 
                     <View style={styles.subBalanceRow}>
                         <View style={styles.subBalanceCol}>
-                            <Text style={styles.subBalanceNum}>14213</Text>
+                            <Text style={styles.subBalanceNum}>{coinBalance.toLocaleString()}</Text>
                             <Text style={styles.subBalanceLabel}>Entertainment Coins</Text>
                         </View>
                         <View style={styles.subBalanceColRight}>
-                            <Text style={styles.subBalanceNum}>4818114</Text>
+                            <Text style={styles.subBalanceNum}>{coinBalance.toLocaleString()}</Text>
                             <Text style={styles.subBalanceLabel}>Merchant Coins</Text>
                             <TouchableOpacity 
                                 style={styles.transferBtn}
@@ -130,7 +238,137 @@ export default function CoinScreen() {
 
                 </View>
 
+                {/* Dynamic Coin Packages (GET /api/CoinPackage/currencies & /packages) */}
+                {currencies.length > 0 && (
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 10 }}>
+                        {currencies.map((cur) => {
+                            const active = Number(selectedCurrencyId) === Number(cur.currencyId);
+                            return (
+                                <TouchableOpacity
+                                    key={cur.currencyId}
+                                    onPress={() => setSelectedCurrencyId(cur.currencyId)}
+                                    style={{
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 6,
+                                        borderRadius: 16,
+                                        backgroundColor: active ? '#F59E0B' : '#fff',
+                                        borderWidth: 1,
+                                        borderColor: active ? '#F59E0B' : '#E5E7EB',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : '#374151' }}>
+                                        {cur.currencyCode}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                )}
+
+                {loadingPackages ? (
+                    <ActivityIndicator size="small" color="#F59E0B" style={{ marginVertical: 16 }} />
+                ) : packages.length > 0 && (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 6, marginBottom: 24 }}>
+                        {packages.map((pkg) => {
+                            const priceObj = (pkg.prices || []).find((p) => Number(p.currencyId) === Number(selectedCurrencyId)) || (pkg.prices || [])[0];
+                            return (
+                                <TouchableOpacity
+                                    key={pkg.packageId}
+                                    onPress={() => handlePurchasePackage(pkg)}
+                                    disabled={purchasingId === pkg.packageId}
+                                    style={{
+                                        width: '48%',
+                                        backgroundColor: '#fff',
+                                        borderRadius: 14,
+                                        padding: 14,
+                                        marginBottom: 12,
+                                        borderWidth: 1,
+                                        borderColor: '#FDE68A',
+                                        alignItems: 'center',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E', marginBottom: 4 }}>
+                                        {pkg.packageName}
+                                    </Text>
+                                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#111827' }}>
+                                        🪙 {Number(pkg.onlineCoins || pkg.offlineCoins || 0).toLocaleString()}
+                                    </Text>
+                                    <View style={{ marginTop: 8, backgroundColor: '#F59E0B', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14 }}>
+                                        <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>
+                                            {purchasingId === pkg.packageId ? '...' : priceObj ? `${priceObj.currencyCode} ${priceObj.price}` : 'Buy'}
+                                        </Text>
+                                    </View>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                )}
+
             </ScrollView>
+
+            {/* Transactions & Purchase History Modal */}
+            <Modal visible={showHistoryModal} transparent animationType="slide" onRequestClose={() => setShowHistoryModal(false)}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }}>
+                    <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, height: '72%', padding: 16 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                            <Text style={{ fontSize: 17, fontWeight: '700', color: '#111827' }}>Wallet History</Text>
+                            <TouchableOpacity onPress={() => setShowHistoryModal(false)}>
+                                <X color="#374151" size={22} />
+                            </TouchableOpacity>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                            <TouchableOpacity
+                                onPress={() => setHistoryTab('transactions')}
+                                style={{ paddingVertical: 6, paddingHorizontal: 14, borderRadius: 16, backgroundColor: historyTab === 'transactions' ? '#111827' : '#F3F4F6' }}
+                            >
+                                <Text style={{ color: historyTab === 'transactions' ? '#fff' : '#374151', fontWeight: '600', fontSize: 12 }}>Transactions</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={() => setHistoryTab('purchases')}
+                                style={{ paddingVertical: 6, paddingHorizontal: 14, borderRadius: 16, backgroundColor: historyTab === 'purchases' ? '#111827' : '#F3F4F6' }}
+                            >
+                                <Text style={{ color: historyTab === 'purchases' ? '#fff' : '#374151', fontWeight: '600', fontSize: 12 }}>Purchases</Text>
+                            </TouchableOpacity>
+                        </View>
+                        {loadingHistory ? (
+                            <ActivityIndicator size="small" color="#F59E0B" style={{ marginTop: 30 }} />
+                        ) : (
+                            <ScrollView showsVerticalScrollIndicator={false}>
+                                {historyTab === 'transactions' ? (
+                                    transactions.length === 0 ? (
+                                        <Text style={{ textAlign: 'center', color: '#6B7280', marginTop: 30 }}>No wallet transactions yet.</Text>
+                                    ) : (
+                                        transactions.map((tx) => (
+                                            <View key={tx.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderColor: '#F3F4F6' }}>
+                                                <View style={{ flex: 1, paddingRight: 10 }}>
+                                                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#111827' }}>{tx.description || tx.type}</Text>
+                                                    <Text style={{ fontSize: 11, color: '#9CA3AF', marginTop: 2 }}>
+                                                        {tx.createdDate ? new Date(tx.createdDate).toLocaleString() : ''}
+                                                    </Text>
+                                                </View>
+                                                <Text style={{ fontSize: 13, fontWeight: '700', color: tx.type === 'credit' ? '#10B981' : '#EF4444' }}>
+                                                    {tx.type === 'credit' ? '+' : '-'}{Number(tx.amount || 0).toLocaleString()}
+                                                </Text>
+                                            </View>
+                                        ))
+                                    )
+                                ) : (
+                                    purchases.length === 0 ? (
+                                        <Text style={{ textAlign: 'center', color: '#6B7280', marginTop: 30 }}>No package purchases yet.</Text>
+                                    ) : (
+                                        purchases.map((p, idx) => (
+                                            <View key={p.id || idx} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderColor: '#F3F4F6' }}>
+                                                <Text style={{ fontSize: 13, fontWeight: '600', color: '#111827' }}>{p.packageName || 'Coin Package'}</Text>
+                                                <Text style={{ fontSize: 13, fontWeight: '700', color: '#10B981' }}>+{Number(p.coinsCredited || p.coins || 0).toLocaleString()}</Text>
+                                            </View>
+                                        ))
+                                    )
+                                )}
+                            </ScrollView>
+                        )}
+                    </View>
+                </View>
+            </Modal>
         </SafeAreaView>
     );
 }

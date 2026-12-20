@@ -3,13 +3,20 @@ import { View, Image, TouchableOpacity, StyleSheet, Animated, Easing } from 'rea
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigation } from '@react-navigation/native';
 import { X } from 'lucide-react-native';
-import { closeMinimizedRoom } from '../store/slices/roomSlice';
+import { closeMinimizedRoom, leaveRoom } from '../store/slices/roomSlice';
+import signalRService from '../services/signalRService';
+import {
+    clearNativeRoomSession,
+    clearPendingOfflineLeave,
+    markPendingOfflineLeave,
+} from '../utils/roomSessionManager';
 import { colors } from '../styles/globalStyles';
 
 const FloatingRoomWidget = () => {
     const navigation = useNavigation();
     const dispatch = useDispatch();
     const { minimizedRoom } = useSelector(state => state.room);
+    const { userId, profile } = useSelector(state => state.auth);
     const spinValue = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
@@ -46,8 +53,27 @@ const FloatingRoomWidget = () => {
         dispatch(closeMinimizedRoom());
     };
 
-    const handleClose = () => {
+    const handleClose = async () => {
+        const roomId = minimizedRoom?.id;
+        const effUserId = userId || profile?.id || 1006;
+        const connId = signalRService.getConnectionId();
         dispatch(closeMinimizedRoom());
+        clearNativeRoomSession();
+        if (roomId) {
+            try {
+                const res = await dispatch(leaveRoom({ roomId, userId: effUserId, connectionId: connId }));
+                if (leaveRoom.fulfilled.match(res)) {
+                    clearPendingOfflineLeave();
+                } else {
+                    markPendingOfflineLeave(roomId, effUserId, connId);
+                }
+            } catch {
+                markPendingOfflineLeave(roomId, effUserId, connId);
+            }
+        }
+        try {
+            await signalRService.stopConnection();
+        } catch {}
     };
 
     return (

@@ -1,15 +1,101 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Image, SafeAreaView, StatusBar, Dimensions, Platform } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Image, SafeAreaView, StatusBar, Dimensions, Platform, Alert } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSelector } from 'react-redux';
+import apiService from '../services/apiService';
 
 const { width } = Dimensions.get('window');
 
 export default function TransferCoinsScreen() {
     const navigation = useNavigation();
+    const userId = useSelector((state) => state.auth.userId);
     const [activeTab, setActiveTab] = useState('Transfer coins');
     const [lamaId, setLamaId] = useState('');
     const [coinAmount, setCoinAmount] = useState('');
+    const [balance, setBalance] = useState(0);
+    const [foundRecipient, setFoundRecipient] = useState(null);
+    const [searching, setSearching] = useState(false);
+    const [transferring, setTransferring] = useState(false);
+
+    const fetchBalance = useCallback(async () => {
+        if (!userId) return;
+        try {
+            const res = await apiService.get(`api/Wallet/${userId}/balance`);
+            const bal = res?.data?.coinBalance ?? res?.coinBalance;
+            if (bal !== undefined && bal !== null && !Number.isNaN(Number(bal))) {
+                setBalance(Number(bal));
+            }
+        } catch (err) {
+            console.log('Transfer balance error:', err?.message || err);
+        }
+    }, [userId]);
+
+    useEffect(() => {
+        fetchBalance();
+    }, [fetchBalance]);
+
+    const handleSearchRecipient = async () => {
+        const cleanId = lamaId.trim();
+        if (!cleanId) {
+            Alert.alert('Enter ID', 'Please enter a user ID to search.');
+            return;
+        }
+        setSearching(true);
+        try {
+            const res = await apiService.get(`api/User/${cleanId}/searchProfile`);
+            const u = res?.data || res;
+            if (u?.id || u?.userId) {
+                setFoundRecipient(u);
+                Alert.alert('User Found', `${u.displayName || u.name || 'User'} (ID: ${u.profileId || u.id})`);
+            } else {
+                setFoundRecipient(null);
+                Alert.alert('Not Found', 'No user found with this ID.');
+            }
+        } catch (err) {
+            setFoundRecipient(null);
+            Alert.alert('Not Found', err?.response?.data?.message || 'User not found.');
+        } finally {
+            setSearching(false);
+        }
+    };
+
+    const handleConfirmTransfer = async () => {
+        const targetId = Number(foundRecipient?.id || lamaId.trim());
+        const amt = Number(coinAmount);
+        if (!userId || !targetId || Number.isNaN(targetId)) {
+            Alert.alert('Invalid ID', 'Please enter a valid recipient ID.');
+            return;
+        }
+        if (!amt || amt <= 0) {
+            Alert.alert('Invalid Amount', 'Please enter a coin amount greater than 0.');
+            return;
+        }
+        if (amt > balance) {
+            Alert.alert('Insufficient Coins', 'Your coin balance is not enough for this transfer.');
+            return;
+        }
+        setTransferring(true);
+        try {
+            await apiService.post('api/Wallet/deduct', {
+                userId: Number(userId),
+                amount: amt,
+                description: `Transfer ${amt} coins to User ${targetId}`,
+            });
+            await apiService.post('api/Wallet/credit', {
+                userId: targetId,
+                amount: amt,
+                description: `Received ${amt} coins from User ${userId}`,
+            });
+            setCoinAmount('');
+            fetchBalance();
+            Alert.alert('Success', `Transferred ${amt.toLocaleString()} coins successfully!`);
+        } catch (err) {
+            Alert.alert('Transfer Failed', err?.response?.data?.message || 'Could not complete coin transfer.');
+        } finally {
+            setTransferring(false);
+        }
+    };
 
     return (
         <SafeAreaView style={styles.container}>
@@ -46,7 +132,7 @@ export default function TransferCoinsScreen() {
                 <Text style={styles.balanceLabel}>Coins balance</Text>
                 <View style={styles.balanceRow}>
                     <Image source={{ uri: 'https://img.icons8.com/fluency/96/coins.png' }} style={styles.coinIcon} />
-                    <Text style={styles.balanceText}>4818114</Text>
+                    <Text style={styles.balanceText}>{balance.toLocaleString()}</Text>
                 </View>
 
                 {/* Form Card */}
@@ -58,13 +144,21 @@ export default function TransferCoinsScreen() {
                             placeholder="Enter ID"
                             placeholderTextColor="#9CA3AF"
                             value={lamaId}
-                            onChangeText={setLamaId}
+                            onChangeText={(txt) => {
+                                setLamaId(txt);
+                                setFoundRecipient(null);
+                            }}
                             keyboardType="numeric"
                         />
-                        <TouchableOpacity style={styles.searchBtn}>
-                            <Text style={styles.searchBtnText}>Search</Text>
+                        <TouchableOpacity style={styles.searchBtn} onPress={handleSearchRecipient} disabled={searching}>
+                            <Text style={styles.searchBtnText}>{searching ? '...' : 'Search'}</Text>
                         </TouchableOpacity>
                     </View>
+                    {foundRecipient && (
+                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '600', marginTop: 6 }}>
+                            Recipient: {foundRecipient.displayName || foundRecipient.name} (ID: {foundRecipient.profileId || foundRecipient.id})
+                        </Text>
+                    )}
 
                     <Text style={[styles.inputLabel, { marginTop: 24 }]}>Coin amount to transfer:</Text>
                     <TextInput
@@ -93,8 +187,12 @@ export default function TransferCoinsScreen() {
                 </View>
 
                 {/* Confirm Button */}
-                <TouchableOpacity style={styles.confirmBtn}>
-                    <Text style={styles.confirmBtnText}>Confirm</Text>
+                <TouchableOpacity
+                    style={[styles.confirmBtn, (coinAmount && lamaId) ? { backgroundColor: '#06B6D4' } : null]}
+                    onPress={handleConfirmTransfer}
+                    disabled={transferring}
+                >
+                    <Text style={styles.confirmBtnText}>{transferring ? 'Processing...' : 'Confirm'}</Text>
                 </TouchableOpacity>
 
             </ScrollView>

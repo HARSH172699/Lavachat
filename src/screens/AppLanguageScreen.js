@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView, Platform, StatusBar } from 'react-native';
 import { ChevronLeft, Check } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSelector } from 'react-redux';
+import apiService from '../services/apiService';
 
 const languages = [
     { code: 'en', name: 'English' },
@@ -22,7 +24,36 @@ const languages = [
 
 export default function AppLanguageScreen() {
     const navigation = useNavigation();
+    const userId = useSelector((state) => state.auth.userId);
     const [selectedCode, setSelectedCode] = useState('en');
+    const [savedSettings, setSavedSettings] = useState({});
+
+    useEffect(() => {
+        if (!userId) return;
+        apiService
+            .get(`api/User/${userId}/settings`)
+            .then((res) => {
+                const s = res?.data?.settings || res?.data || res?.settings || res || {};
+                if (typeof s === 'object') {
+                    setSavedSettings(s);
+                    if (s.language) setSelectedCode(s.language);
+                }
+            })
+            .catch(() => {});
+    }, [userId]);
+
+    const handleSelectLanguage = (lang) => {
+        setSelectedCode(lang.code);
+        const nextSettings = {
+            ...savedSettings,
+            language: lang.code,
+            languageName: lang.name,
+        };
+        setSavedSettings(nextSettings);
+        if (userId) {
+            apiService.put(`api/User/${userId}/settings`, { settings: nextSettings }).catch(() => {});
+        }
+    };
 
     return (
         <SafeAreaView style={styles.container}>
@@ -44,7 +75,7 @@ export default function AppLanguageScreen() {
                         return (
                             <View key={lang.code}>
                                 <TouchableOpacity 
-                                    onPress={() => setSelectedCode(lang.code)} 
+                                    onPress={() => handleSelectLanguage(lang)} 
                                     style={styles.langRow}
                                     activeOpacity={0.7}
                                 >
